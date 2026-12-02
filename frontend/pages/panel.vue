@@ -43,6 +43,10 @@
       </p>
     </div>
 
+    <WishlistPanelControls
+      :can-view-recipient="Boolean(lottery?.status === 'finished' && lottery.participated)"
+    />
+
     <div class="flex flex-wrap gap-2">
       <UButton variant="outline" @click="logout">
         Wyloguj się

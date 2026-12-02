@@ -36,6 +36,7 @@ async def delete_account(
         )
         if (await cur.fetchone())["e"]:
             await cancel_active_lottery(conn, profile.id, {"reason": "account_deleted"})
+        await conn.execute("delete from wishlists where profile_id = %s", (profile.id,))
         await conn.execute(
             "update profiles set username = null, email = null, is_master = false,"
             " deleted_at = now() where id = %s",

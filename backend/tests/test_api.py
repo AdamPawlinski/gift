@@ -41,12 +41,16 @@ class FakeConn:
 
     def __init__(self, script):
         self.script = list(script)
+        self.committed = False
 
     async def execute(self, *_):
         item = self.script.pop(0)
         if isinstance(item, Exception):
             raise item
         return FakeCursor(item)
+
+    async def commit(self):
+        self.committed = True
 
     def cursor(self):
         return FakeCursor([])
@@ -59,6 +63,7 @@ class FakeConn:
 class FakeSettings:
     min_participants = 3
     email_cooldown_minutes = 10
+    app_url = "https://gift.example.com"
 
 
 def make_me(is_master=False):
@@ -207,7 +212,7 @@ def test_delete_account_wrong_password(client, monkeypatch):
 def test_delete_account_without_active_lottery(client, monkeypatch):
     admin = delete_setup(monkeypatch)
     me = make_me()
-    as_user(me, [[{"e": False}], [], []])
+    as_user(me, [[{"e": False}], [], [], []])
     response = client.post("/api/me/delete", json={"password": "pw"})
     assert response.status_code == 204
     assert admin.deleted == [str(me.id)]
@@ -216,7 +221,7 @@ def test_delete_account_without_active_lottery(client, monkeypatch):
 def test_delete_account_cancels_active_lottery(client, monkeypatch):
     admin = delete_setup(monkeypatch)
     me = make_me(is_master=True)
-    conn = as_user(me, [[{"e": True}], [{"id": uuid4()}], [], [], []])
+    conn = as_user(me, [[{"e": True}], [{"id": uuid4()}], [], [], [], []])
     response = client.post("/api/me/delete", json={"password": "pw"})
     assert response.status_code == 204
     assert admin.deleted == [str(me.id)]
@@ -227,7 +232,7 @@ def test_delete_account_auth_failure(client, monkeypatch):
     from supabase_auth.errors import AuthApiError
 
     delete_setup(monkeypatch, admin=FakeAdmin(AuthApiError("boom", 500, "unexpected_failure")))
-    as_user(make_me(), [[{"e": False}], [], []])
+    as_user(make_me(), [[{"e": False}], [], [], []])
     response = client.post("/api/me/delete", json={"password": "pw"})
     assert response.status_code == 502
     assert response.json()["detail"] == "delete_failed"
@@ -268,3 +273,168 @@ async def test_verify_password_upstream_error(monkeypatch):
     with pytest.raises(HTTPException) as exc:
         await supabase_admin.verify_password("a@example.com", "pw")
     assert exc.value.status_code == 502
+
+
+async def test_wishlist_email_contains_only_notice_and_application_link(monkeypatch):
+    import json
+
+    import httpx
+
+    class Settings:
+        brevo_api_key = "api-key"
+        email_sender_name = "Losowanie prezentów"
+        email_sender_address = "sender@example.com"
+
+    requests = []
+    transport = httpx.MockTransport(
+        lambda request: (requests.append(request) or httpx.Response(201))
+    )
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(email, "get_settings", lambda: Settings())
+    monkeypatch.setattr(
+        email.httpx, "AsyncClient", lambda **kwargs: real_client(transport=transport, **kwargs)
+    )
+
+    await email.send_wishlist_changed(
+        "giver@example.com", "<Bartek>", "https://gift.example.com"
+    )
+
+    payload = json.loads(requests[0].read())
+    assert payload["to"] == [{"email": "giver@example.com", "name": "<Bartek>"}]
+    assert payload["subject"] == "Lista życzeń została zaktualizowana"
+    assert payload["htmlContent"] == (
+        "<p>Cześć &lt;Bartek&gt;!</p>"
+        "<p>Osoba, którą wylosowałeś/aś, zaktualizowała listę życzeń.</p>"
+        '<p><a href="https://gift.example.com">Otwórz aplikację</a>, aby ją sprawdzić.</p>'
+    )
+
+
+def test_get_my_wishlist_distinguishes_missing_list(client):
+    as_user(make_me(), [[]])
+    response = client.get("/api/wishlist/me")
+    assert response.status_code == 200
+    assert response.json() == {"exists": False, "gifts": []}
+
+
+def test_create_wishlist_notifies_only_after_commit(client, monkeypatch):
+    from app.routers import wishlist as wishlist_router
+
+    me = make_me()
+    conn = as_user(me, [[], []])
+    sent = []
+
+    async def send_changed(to, username, app_url):
+        assert conn.committed
+        sent.append((to, username, app_url))
+
+    monkeypatch.setattr(wishlist_router.email, "send_wishlist_changed", send_changed)
+    response = client.post("/api/wishlist/me")
+    assert response.status_code == 201
+    assert response.json() == {"notification": "not_applicable"}
+    assert sent == []
+
+
+def test_create_gift_keeps_saved_change_when_email_fails(client, monkeypatch):
+    from fastapi import HTTPException
+
+    from app.routers import wishlist as wishlist_router
+
+    me = make_me()
+    conn = as_user(
+        me,
+        [
+            [{"profile_id": me.id}],
+            [{"gift_count": 0}],
+            [{"id": uuid4()}],
+            [],
+            [{"email": "giver@example.com", "username": "Bartek"}],
+        ],
+    )
+    sent = []
+
+    async def fail_email(to, username, app_url):
+        assert conn.committed
+        sent.append((to, username, app_url))
+        raise HTTPException(502, "email_failed")
+
+    monkeypatch.setattr(wishlist_router.email, "send_wishlist_changed", fail_email)
+    response = client.post(
+        "/api/wishlist/me/gifts",
+        json={
+            "name": "Książka",
+            "description": "Fantasy",
+            "links": ["https://example.com/book"],
+        },
+    )
+    assert response.status_code == 201
+    assert response.json() == {"notification": "failed"}
+    assert sent == [("giver@example.com", "Bartek", "https://gift.example.com")]
+
+
+@pytest.mark.parametrize(
+    "gift",
+    [
+        {"name": ""},
+        {"name": "x" * 51},
+        {"name": "Książka", "description": "x" * 501},
+        {"name": "Książka", "links": ["ftp://example.com/book"]},
+        {"name": "Książka", "links": ["https://example.com"] * 11},
+        {"name": "Książka", "links": ["https://example.com", "https://example.com/"]},
+    ],
+)
+def test_create_gift_validates_input_before_database_access(client, gift):
+    conn = as_user(make_me(), [])
+    response = client.post("/api/wishlist/me/gifts", json=gift)
+    assert response.status_code == 422
+    assert conn.script == []
+
+
+def test_recipient_can_read_only_the_active_draw_target_wishlist(client):
+    recipient_id = uuid4()
+    gift_id = uuid4()
+    as_user(
+        make_me(),
+        [
+            [{"profile_id": recipient_id}],
+            [
+                {
+                    "id": gift_id,
+                    "name": "Książka",
+                    "description": None,
+                    "links": ["https://example.com/book"],
+                }
+            ],
+        ],
+    )
+    response = client.get("/api/wishlist/recipient")
+    assert response.status_code == 200
+    assert response.json() == {
+        "exists": True,
+        "gifts": [
+            {
+                "id": str(gift_id),
+                "name": "Książka",
+                "description": None,
+                "links": ["https://example.com/book"],
+            }
+        ],
+    }
+
+
+def test_recipient_wishlist_requires_active_lottery_result(client):
+    as_user(make_me(), [[]])
+    response = client.get("/api/wishlist/recipient")
+    assert response.status_code == 404
+    assert response.json()["detail"] == "no_result"
+
+
+def test_cannot_update_another_users_gift(client):
+    me = make_me()
+    conn = as_user(me, [[{"profile_id": me.id}], []])
+    response = client.patch(
+        f"/api/wishlist/me/gifts/{uuid4()}",
+        json={"name": "Książka"},
+    )
+    assert response.status_code == 404
+    assert response.json()["detail"] == "gift_not_found"
+    assert conn.script == []

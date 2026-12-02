@@ -28,3 +28,7 @@ logs
 __pycache__/
 .pytest_cache/
 .ruff_cache/
+
+# Supabase
+backup_data.sql
+backup_schema.sql
