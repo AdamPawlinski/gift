@@ -28,3 +28,8 @@ logs
 __pycache__/
 .pytest_cache/
 .ruff_cache/
+
+# Database backups and migration files
+*.sql
+*.sqlite
+*.db
