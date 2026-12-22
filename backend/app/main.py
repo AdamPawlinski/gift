@@ -36,6 +36,7 @@ async def health() -> dict[str, str]:
 
 api.include_router(auth.router)
 api.include_router(me.router)
+api.include_router(draws.router)
 api.include_router(lottery.router)
 api.include_router(wishlist.router)
 app.include_router(api)

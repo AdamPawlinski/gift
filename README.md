@@ -1,6 +1,6 @@
 # Losowanie prezentów
 
-Christmas gift lottery (Secret Santa). Users register, one lottery master starts the draw, and everyone sees who they should buy a gift for. The result can be emailed to the user.
+Christmas gift lottery (Secret Santa). Users register, create or join one named draw, the draw master starts the lottery, and everyone sees who they should buy a gift for. The result can be emailed to the user.
 
 Stack: Nuxt 3 and FastAPI in one Vercel project (Vercel Services), Supabase (Auth and Postgres), Brevo (email).
 

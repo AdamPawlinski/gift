@@ -66,8 +66,15 @@ class FakeSettings:
     app_url = "https://gift.example.com"
 
 
-def make_me(is_master=False):
-    return Me(id=uuid4(), username="Ala", email="ala@example.com", is_master=is_master)
+def make_me(is_master=False, in_draw=True):
+    return Me(
+        id=uuid4(),
+        username="Ala",
+        email="ala@example.com",
+        draw_id=uuid4() if in_draw else None,
+        draw_name="Rodzina" if in_draw else None,
+        is_master=is_master,
+    )
 
 
 @pytest.fixture
@@ -92,7 +99,7 @@ def test_master_endpoints_forbidden_for_regular_user(client):
 
 
 def test_start_needs_enough_participants(client):
-    as_user(make_me(True), [[{"id": uuid4()}, {"id": uuid4()}]])
+    as_user(make_me(True), [[], [{"id": uuid4()}, {"id": uuid4()}]])
     response = client.post("/api/lottery")
     assert response.status_code == 400
     assert response.json()["detail"] == "not_enough_participants"
@@ -100,7 +107,7 @@ def test_start_needs_enough_participants(client):
 
 def test_start_conflicts_when_lottery_active(client):
     ids = [{"id": uuid4()} for _ in range(3)]
-    as_user(make_me(True), [ids, errors.UniqueViolation()])
+    as_user(make_me(True), [[], ids, errors.UniqueViolation()])
     response = client.post("/api/lottery")
     assert response.status_code == 409
     assert response.json()["detail"] == "lottery_active"
@@ -109,7 +116,7 @@ def test_start_conflicts_when_lottery_active(client):
 def test_start_creates_lottery(client):
     lottery_id = uuid4()
     ids = [{"id": uuid4()} for _ in range(3)]
-    as_user(make_me(True), [ids, [{"id": lottery_id}], []])
+    as_user(make_me(True), [[], ids, [{"id": lottery_id}], []])
     response = client.post("/api/lottery")
     assert response.status_code == 201
     assert response.json() == {"lottery_id": str(lottery_id)}
@@ -209,16 +216,27 @@ def test_delete_account_wrong_password(client, monkeypatch):
     assert admin.deleted == [] and conn.script == []
 
 
-def test_delete_account_without_active_lottery(client, monkeypatch):
+def test_delete_account_without_draw(client, monkeypatch):
+    admin = delete_setup(monkeypatch)
+    me = make_me(in_draw=False)
+    conn = as_user(me, [[], []])
+    response = client.post("/api/me/delete", json={"password": "pw"})
+    assert response.status_code == 204
+    assert admin.deleted == [str(me.id)]
+    assert conn.script == []
+
+
+def test_delete_account_member_cancels_lottery(client, monkeypatch):
     admin = delete_setup(monkeypatch)
     me = make_me()
     as_user(me, [[{"e": False}], [], [], []])
     response = client.post("/api/me/delete", json={"password": "pw"})
     assert response.status_code == 204
     assert admin.deleted == [str(me.id)]
+    assert conn.script == []
 
 
-def test_delete_account_cancels_active_lottery(client, monkeypatch):
+def test_delete_account_master_closes_draw(client, monkeypatch):
     admin = delete_setup(monkeypatch)
     me = make_me(is_master=True)
     conn = as_user(me, [[{"e": True}], [{"id": uuid4()}], [], [], [], []])
