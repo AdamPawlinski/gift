@@ -13,8 +13,8 @@ Christmas gift lottery (Secret Santa). Users sign up and log in, one "lottery ma
   - `auth.py` verifies the Supabase JWT (JWKS, ES256) and provides `require_master`.
   - `supabase_admin.py` creates users through the admin API.
   - `draw.py` is the pairing algorithm. `email.py` sends mail through the Brevo HTTP API.
-  - `routers/auth.py`, `me.py`, `draws.py`, `lottery.py`.
-- `supabase/migrations/`: schema (`0001_init.sql`, `0002_account_deletion.sql`, `0003_multiple_draws.sql`); run them in order in the Supabase SQL editor.
+  - `routers/auth.py`, `me.py`, `lottery.py`, `wishlist.py`.
+- `supabase/migrations/`: schema (`0001_init.sql`, `0002_account_deletion.sql`, `0003_wishlists.sql`); run them in order in the Supabase SQL editor.
 - `vercel.json`: one Vercel project with two Services, `frontend` (static SPA) and `backend` (FastAPI). `/api/*` goes to the backend, everything else to the frontend.
 
 ## Commands
@@ -31,11 +31,12 @@ yarn install
 yarn dev            # http://localhost:3000
 yarn generate       # static build -> .output/public
 npx nuxi typecheck
+yarn test           # frontend tests
 ```
 
 ## Environment
 
-- `backend/.env` (see `.env.example`): `SUPABASE_URL` (project URL only, no path), `SUPABASE_SERVICE_ROLE_KEY`, `DATABASE_URL` (Session pooler locally, Transaction pooler on Vercel), `BREVO_API_KEY`, `EMAIL_SENDER_ADDRESS` (verified in Brevo), `EMAIL_SENDER_NAME`, `CORS_ORIGINS` (comma-separated, no trailing slash), `MIN_PARTICIPANTS` (default 3), `EMAIL_COOLDOWN_MINUTES` (default 10).
+- `backend/.env` (see `.env.example`): `SUPABASE_URL` (project URL only, no path), `SUPABASE_SERVICE_ROLE_KEY`, `DATABASE_URL` (Session pooler locally, Transaction pooler on Vercel), `BREVO_API_KEY`, `EMAIL_SENDER_ADDRESS` (verified in Brevo), `EMAIL_SENDER_NAME`, `APP_URL` (trusted public frontend URL for wishlist email links; defaults to `http://localhost:3000`), `CORS_ORIGINS` (comma-separated, no trailing slash), `MIN_PARTICIPANTS` (default 3), `EMAIL_COOLDOWN_MINUTES` (default 10).
 - `frontend/.env` (see `.env.example`): `NUXT_PUBLIC_SUPABASE_URL`, `NUXT_PUBLIC_SUPABASE_ANON_KEY` (publishable key), `NUXT_PUBLIC_API_BASE` (for example `http://localhost:8000/api`).
 - Never commit `.env` files or the service role key.
 
@@ -47,10 +48,15 @@ npx nuxi typecheck
 - RLS is on with no policies, so only the backend (service role) reads and writes the tables. Public sign-up is disabled in Supabase; users are created through `POST /api/auth/register`.
 - Account deletion (`POST /me/delete`) is a tombstone: `profiles` keeps the id, but `username`/`email` become null, `is_master` false and `deleted_at` is set, and the auth user is deleted (the `profiles.id` foreign key to `auth.users` is dropped in `0002`). The user leaves the draw first (see above). Deleted profiles are excluded from login (`get_current_profile`), the participant list and the draw.
 - Cancelling a lottery is a soft cancel (status `cancelled`), so old ids and logs stay queryable.
+- Wishlists are optional and owned by one profile. Each contains at most 50 gifts; gift names are 1-50 characters, descriptions are optional and at most 500 characters, and each gift has at most 10 HTTP(S) links of at most 2,048 characters. Database constraints and a locking trigger enforce the limits.
+- Wishlist tables have RLS enabled without client policies. The owner can manage their list. A participant can read only the wishlist belonging to the receiver in their own active lottery result. Deleting a list or gift cascades to its contents; account deletion explicitly removes the wishlist before scrubbing the profile tombstone.
+- Each saved wishlist creation, update or deletion attempts a best-effort email to the active giver. The email contains only a change notice and the `APP_URL` link. No email is sent when there is no active lottery result, and failed delivery does not undo the saved change. There is no retry queue.
 
 ## API (prefix `/api`)
 
 `GET /health`, `POST /auth/register` (409: `email_taken`, `username_taken`), `GET /me`, `GET /draws` (open draws without results), `POST /draws` (body `name`; 409 `already_in_draw`, `draw_name_taken`), `POST /draws/{id}/join` (404 `draw_not_found`; 409 `already_in_draw`, `lottery_active`), `POST /me/draw/leave` (404 `not_in_draw`), `POST /me/delete` (body `password`; 403 `wrong_password`, 502 `delete_failed`/`auth_failed`), `GET /lottery/current`, `GET /participants` (master), `POST /lottery` (master; 400 `not_enough_participants`, 409 `lottery_active`), `DELETE /lottery/current` (master), `POST /lottery/current/email` (404 `no_result`, 429 `rate_limited`, 502 `email_failed`).
+
+Wishlist routes (all require authentication): `GET /wishlist/me`, `POST /wishlist/me`, `DELETE /wishlist/me`, `POST /wishlist/me/gifts`, `PATCH /wishlist/me/gifts/{gift_id}`, `DELETE /wishlist/me/gifts/{gift_id}`, and `GET /wishlist/recipient` (active lottery receiver only). Mutation responses return `notification: sent|not_applicable|failed`; request validation returns 422, missing lists/gifts/results return 404, and duplicate wishlist creation or the 50-gift limit return 409.
 
 ## Gotchas
 
@@ -68,3 +74,4 @@ npx nuxi typecheck
 1. Vercel: import the repo with root directory = repository root (`vercel.json` defines the services).
 2. Env vars (shared by both services): `NUXT_PUBLIC_SUPABASE_URL`, `NUXT_PUBLIC_SUPABASE_ANON_KEY`, `NUXT_PUBLIC_API_BASE=/api`, and the backend vars with `DATABASE_URL` set to the Transaction pooler (port 6543).
 3. Frontend and API share one origin, so `CORS_ORIGINS` only matters locally.
+4. Set backend `APP_URL` to the trusted public frontend URL. Wishlist-change emails link to this URL.

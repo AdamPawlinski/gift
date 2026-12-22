@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     brevo_api_key: str = ""
     email_sender_address: str = ""
     email_sender_name: str = "Losowanie prezentów"
+    app_url: str = "http://localhost:3000"
     cors_origins: str = "http://localhost:3000"
     min_participants: int = 3
     email_cooldown_minutes: int = 10

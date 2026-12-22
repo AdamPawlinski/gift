@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
 from app.db import create_pool
-from app.routers import auth, draws, lottery, me
+from app.routers import auth, lottery, me, wishlist
 
 
 @asynccontextmanager
@@ -38,4 +38,5 @@ api.include_router(auth.router)
 api.include_router(me.router)
 api.include_router(draws.router)
 api.include_router(lottery.router)
+api.include_router(wishlist.router)
 app.include_router(api)

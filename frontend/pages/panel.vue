@@ -57,6 +57,10 @@
       </div>
     </template>
 
+    <WishlistPanelControls
+      :can-view-recipient="Boolean(lottery?.status === 'finished' && lottery.participated)"
+    />
+
     <div class="flex flex-wrap gap-2">
       <UButton v-if="me.draw_id" variant="outline" @click="leaveOpen = true">
         Opuść losowanie

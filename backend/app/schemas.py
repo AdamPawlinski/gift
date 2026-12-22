@@ -1,10 +1,13 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, EmailStr, StringConstraints
+from pydantic import AnyHttpUrl, BaseModel, EmailStr, Field, StringConstraints, field_validator
 
 DrawName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
 Username = Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=30)]
+GiftName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
+GiftDescription = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
+WishlistLink = Annotated[AnyHttpUrl, Field(max_length=2048)]
 
 
 class RegisterRequest(BaseModel):
@@ -45,11 +48,36 @@ class Participant(BaseModel):
     username: str
 
 
-class CreateDrawRequest(BaseModel):
-    name: DrawName
+class WishlistGiftRequest(BaseModel):
+    name: GiftName
+    description: GiftDescription | None = None
+    links: list[WishlistLink] = Field(default_factory=list, max_length=10)
+
+    @field_validator("description")
+    @classmethod
+    def empty_description_is_none(cls, value: str | None) -> str | None:
+        return value or None
+
+    @field_validator("links")
+    @classmethod
+    def links_are_unique(cls, value: list[AnyHttpUrl]) -> list[AnyHttpUrl]:
+        normalized = [str(link) for link in value]
+        if len(normalized) != len(set(normalized)):
+            raise ValueError("links must be unique")
+        return value
 
 
-class DrawSummary(BaseModel):
+class WishlistGift(BaseModel):
     id: UUID
     name: str
-    members: int
+    description: str | None
+    links: list[str]
+
+
+class Wishlist(BaseModel):
+    exists: bool
+    gifts: list[WishlistGift]
+
+
+class WishlistMutationResponse(BaseModel):
+    notification: Literal["sent", "not_applicable", "failed"]

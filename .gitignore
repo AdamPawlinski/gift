@@ -29,8 +29,6 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 
-# Database backups and migration files
-*.sql
-*.sqlite
-*.db
-supabase/.temp/
+# Supabase
+backup_data.sql
+backup_schema.sql
