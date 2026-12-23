@@ -29,13 +29,8 @@ async def delete_account(
 
     admin = get_admin_client()
     async with conn.transaction():
-        cur = await conn.execute(
-            "select exists(select 1 from lottery_results r join lotteries l on l.id = r.lottery_id"
-            " where l.status = 'finished' and r.giver_id = %s) as e",
-            (profile.id,),
-        )
-        if (await cur.fetchone())["e"]:
-            await cancel_active_lottery(conn, profile.id, {"reason": "account_deleted"})
+        if profile.draw_id is not None:
+            await leave_draw(conn, profile, "account_deleted")
         await conn.execute("delete from wishlists where profile_id = %s", (profile.id,))
         await conn.execute(
             "update profiles set username = null, email = null, draw_id = null, joined_at = null,"

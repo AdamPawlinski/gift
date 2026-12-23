@@ -24,6 +24,8 @@
 </template>
 
 <script setup lang="ts">
+definePageMeta({ alias: ['/rejestracja'] })
+
 const api = useApi()
 const { signIn } = useAuth()
 

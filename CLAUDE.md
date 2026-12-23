@@ -5,9 +5,9 @@ Christmas gift lottery (Secret Santa). Users sign up and log in, one "lottery ma
 ## Structure
 
 - `frontend/`: Nuxt 3 SPA (`ssr: false`) with `@nuxt/ui` and `@supabase/supabase-js`. Managed with **yarn**.
-  - `pages/index.vue` login, `pages/rejestracja.vue` sign-up, `pages/panel.vue` personal page.
-  - `middleware/auth.global.ts`: logged out goes to `/`; logged in on `/` or `/rejestracja` goes to `/panel`.
-  - `plugins/supabase.client.ts` holds the client and session; `composables/useAuth.ts` handles login and logout; `composables/useApi.ts` calls the backend with a Bearer token.
+  - `pages/index.vue` login, `pages/register.vue` sign-up, `pages/panel.vue` personal page. `pages/forgot-password.vue` requests a recovery email; `pages/reset-password.vue` sets a new password.
+  - `middleware/auth.global.ts`: logged out goes to `/`; logged in on `/` or `/register` goes to `/panel`. Both password-recovery pages are public even when a session exists. Legacy Polish URLs redirect to their English equivalents.
+  - `plugins/supabase.client.ts` holds the client and session and tracks the `PASSWORD_RECOVERY` event across refreshes in the current tab, bound to the Supabase session ID; `composables/useAuth.ts` handles login and logout; `composables/useApi.ts` calls the backend with a Bearer token. The auth client uses the implicit flow for recovery links.
 - `backend/`: FastAPI, managed with **uv**. Its modules:
   - `app/main.py` (the `/api` prefix, CORS, lifespan pool), `config.py`, `db.py` (psycopg async pool).
   - `auth.py` verifies the Supabase JWT (JWKS, ES256) and provides `require_master`.
@@ -63,6 +63,7 @@ Wishlist routes (all require authentication): `GET /wishlist/me`, `POST /wishlis
 - Everyone in a draw, including the master, takes part in its lottery. Nobody can join after the lottery ran.
 - Test emails must use a real-looking domain such as `example.com`; `.test` is rejected by validation.
 - Emails need Brevo configured, otherwise the email endpoint returns 502.
+- Password recovery uses Supabase Auth email, not the backend email endpoint. A valid recovery event and matching session are required for the password form. After `updateUser`, the current session is signed out locally. Sign-out errors are shown; retry is possible while the session remains available. Supabase can remove the local session even when server-side revocation fails, so a later empty-session sign-out must not be reported as confirmed revocation.
 - Backend tests use a scripted fake DB connection and dummy env vars (`tests/conftest.py`); they don't touch Supabase.
 - The backend runs on Vercel Fluid compute: each instance has its own small pool (`min_size=0`, `max_size=3`, `prepare_threshold=None` for the Transaction pooler), and shutdown cleanup must finish within 500 ms (`pool.close(timeout=0.3)`).
 - Free tiers: Vercel Hobby is non-commercial and functions have cold starts; a Supabase project pauses after 7 days without activity.
@@ -75,3 +76,4 @@ Wishlist routes (all require authentication): `GET /wishlist/me`, `POST /wishlis
 2. Env vars (shared by both services): `NUXT_PUBLIC_SUPABASE_URL`, `NUXT_PUBLIC_SUPABASE_ANON_KEY`, `NUXT_PUBLIC_API_BASE=/api`, and the backend vars with `DATABASE_URL` set to the Transaction pooler (port 6543).
 3. Frontend and API share one origin, so `CORS_ORIGINS` only matters locally.
 4. Set backend `APP_URL` to the trusted public frontend URL. Wishlist-change emails link to this URL.
+5. Add each frontend origin's `/reset-password` URL to Supabase Auth Redirect URLs, configure its recovery email template, and use custom SMTP for production. Keep the legacy `/ustaw-haslo` URL allowed while previously issued links remain valid. The default Supabase email service has recipient and rate limits.
