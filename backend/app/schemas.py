@@ -24,6 +24,16 @@ class DeleteAccountRequest(BaseModel):
     password: Annotated[str, StringConstraints(min_length=1, max_length=72)]
 
 
+class CreateDrawRequest(BaseModel):
+    name: DrawName
+
+
+class DrawSummary(BaseModel):
+    id: UUID
+    name: str
+    members: int
+
+
 class Me(BaseModel):
     id: UUID
     username: str
