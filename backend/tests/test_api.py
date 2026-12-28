@@ -41,9 +41,11 @@ class FakeConn:
 
     def __init__(self, script):
         self.script = list(script)
+        self.executions = []
         self.committed = False
 
-    async def execute(self, *_):
+    async def execute(self, query, params=None):
+        self.executions.append((query, params))
         item = self.script.pop(0)
         if isinstance(item, Exception):
             raise item
@@ -89,6 +91,35 @@ def as_user(me, script):
     app.dependency_overrides[get_current_profile] = lambda: me
     app.dependency_overrides[get_conn] = lambda: conn
     return conn
+
+
+def test_list_draws(client):
+    draw_id = uuid4()
+    as_user(make_me(in_draw=False), [[{"id": draw_id, "name": "Rodzina", "members": 2}]])
+
+    response = client.get("/api/draws")
+
+    assert response.status_code == 200
+    assert response.json() == [{"id": str(draw_id), "name": "Rodzina", "members": 2}]
+
+
+def test_create_draw(client):
+    draw_id = uuid4()
+    conn = as_user(
+        make_me(in_draw=False),
+        [[{"id": draw_id, "name": "Rodzina"}], [{"id": uuid4()}], []],
+    )
+    response = client.post("/api/draws", json={"name": "  Rodzina  "})
+
+    assert response.status_code == 201
+    assert response.json() == {"id": str(draw_id), "name": "Rodzina", "members": 1}
+    assert conn.executions[0][1][0] == "Rodzina"
+
+
+@pytest.mark.parametrize("name", ["", "   ", "a" * 51])
+def test_create_draw_rejects_invalid_names(client, name):
+    as_user(make_me(in_draw=False), [])
+    assert client.post("/api/draws", json={"name": name}).status_code == 422
 
 
 def test_master_endpoints_forbidden_for_regular_user(client):
@@ -219,38 +250,46 @@ def test_delete_account_wrong_password(client, monkeypatch):
 def test_delete_account_without_draw(client, monkeypatch):
     admin = delete_setup(monkeypatch)
     me = make_me(in_draw=False)
-    conn = as_user(me, [[], []])
+    conn = as_user(me, [[], [], []])
     response = client.post("/api/me/delete", json={"password": "pw"})
     assert response.status_code == 204
     assert admin.deleted == [str(me.id)]
     assert conn.script == []
+    assert not any("update lotteries" in query for query, _ in conn.executions)
 
 
 def test_delete_account_member_cancels_lottery(client, monkeypatch):
     admin = delete_setup(monkeypatch)
     me = make_me()
-    as_user(me, [[{"e": False}], [], [], []])
+    conn = as_user(me, [[{"id": uuid4()}], [], [], [], [], [], []])
     response = client.post("/api/me/delete", json={"password": "pw"})
     assert response.status_code == 204
     assert admin.deleted == [str(me.id)]
     assert conn.script == []
+    assert conn.executions[0][1] == (me.id, me.draw_id)
+    assert "update profiles set draw_id = null" in conn.executions[2][0]
+    assert "draw_left" in conn.executions[3][1][2]
 
 
 def test_delete_account_master_closes_draw(client, monkeypatch):
     admin = delete_setup(monkeypatch)
     me = make_me(is_master=True)
-    conn = as_user(me, [[{"e": True}], [{"id": uuid4()}], [], [], [], []])
+    conn = as_user(me, [[{"id": uuid4()}], [], [], [], [], [], [], []])
     response = client.post("/api/me/delete", json={"password": "pw"})
     assert response.status_code == 204
     assert admin.deleted == [str(me.id)]
     assert conn.script == []
+    assert conn.executions[0][1] == (me.id, me.draw_id)
+    assert "update draws set closed_at" in conn.executions[2][0]
+    assert "update profiles set draw_id = null" in conn.executions[3][0]
+    assert "draw_closed" in conn.executions[4][1][2]
 
 
 def test_delete_account_auth_failure(client, monkeypatch):
     from supabase_auth.errors import AuthApiError
 
     delete_setup(monkeypatch, admin=FakeAdmin(AuthApiError("boom", 500, "unexpected_failure")))
-    as_user(make_me(), [[{"e": False}], [], [], []])
+    as_user(make_me(), [[], [], [], [], [], []])
     response = client.post("/api/me/delete", json={"password": "pw"})
     assert response.status_code == 502
     assert response.json()["detail"] == "delete_failed"

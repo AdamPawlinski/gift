@@ -9,11 +9,17 @@
     <p v-if="failed" class="text-red-500 text-sm">
       Nieudane logowanie, wprowadź prawidłowy adres email i hasło
     </p>
+    <p v-if="$route.query.password === 'changed'" class="text-sm">
+      Hasło zostało zmienione. Zaloguj się nowym hasłem.
+    </p>
+    <UButton variant="link" to="/forgot-password">
+      Nie pamiętasz hasła?
+    </UButton>
     <div class="flex gap-2">
       <UButton type="submit" :loading="loading">
         Zaloguj się
       </UButton>
-      <UButton variant="outline" to="/rejestracja">
+      <UButton variant="outline" to="/register">
         Zarejestruj się
       </UButton>
     </div>

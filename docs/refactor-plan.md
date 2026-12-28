@@ -39,7 +39,7 @@ Today the app is a single Nuxt page. The participants are hardcoded in `assets/p
 6. **Soft reset**: "kasuj wyniki losowania" sets the lottery `status = 'cancelled'` instead of deleting it. Results and logs stay queryable by `lottery_id`.
 7. **Audit log table** `lottery_logs` for `user_registered`, `lottery_started`, `lottery_cancelled` and `result_email_sent`.
 8. **Email rate limit**: one result email per user per 10 minutes.
-9. **Route guards**: logged-out users are redirected to `/`, and logged-in users are redirected from `/` and `/rejestracja` to `/panel`.
+9. **Route guards**: logged-out users are redirected to `/`, and logged-in users are redirected from `/` and `/register` to `/panel`.
 10. **Cleanup**: remove `assets/participants.json` (personal data), EmailJS, `rfdc` and `script/`.
 
 ## Target structure
@@ -55,7 +55,7 @@ gift/
     composables/useApi.ts
     middleware/auth.global.ts
     pages/index.vue         # login
-    pages/rejestracja.vue   # sign-up
+    pages/register.vue   # sign-up
     pages/panel.vue         # user panel
     .env.example
   backend/
@@ -286,16 +286,16 @@ Validation rules:
 5. `composables/useApi.ts`: `$fetch.create({ baseURL: apiBase, onRequest })`, which adds `Authorization: Bearer <token>`.
 6. `middleware/auth.global.ts`:
    - Logged out on `/panel` → redirect to `/`.
-   - Logged in on `/` or `/rejestracja` → redirect to `/panel`.
+   - Logged in on `/` or `/register` → redirect to `/panel`.
 7. `layouts/default.vue`: keep the card with the header "Losowanie prezentów".
 8. `pages/index.vue` (login):
    - `UFormGroup label="email:"` with `UInput type="email"`.
    - `UFormGroup label="hasło:"` with `UInput type="password"`.
    - A `UButton type="submit"` labelled "Zaloguj się".
-   - A `UButton variant="outline" to="/rejestracja"` labelled "Zarejestruj się".
+   - A `UButton variant="outline" to="/register"` labelled "Zarejestruj się".
    - When `signIn` fails, show `<p class="text-red-500">Nieudane logowanie, wprowadź prawidłowy adres email i hasło</p>` under the inputs. It disappears on the next submit.
    - On success, `navigateTo('/panel')`.
-9. `pages/rejestracja.vue`:
+9. `pages/register.vue`:
    - Fields: "email:", "hasło:", "nazwa użytkownika:".
    - `URadioGroup` with the legend "Czy jesteś mistrzem losowania?" and the options Tak/Nie (default Nie). Disable "Tak" with the hint "Mistrz losowania już istnieje" when `GET /auth/master-available` returns false.
    - Submit button "Zarejestruj się": `POST /auth/register`, then `signIn`, then `/panel`.

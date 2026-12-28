@@ -1,4 +1,4 @@
-import { defineComponent, h, nextTick, onMounted, ref } from 'vue'
+import { computed, defineComponent, h, nextTick, onMounted, ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import WishlistGiftForm from '../components/WishlistGiftForm.vue'
@@ -59,6 +59,7 @@ describe('user panel', () => {
     ['finished', true, true]
   ])('enables recipient access for status %s and participation %s', async (status, participated, allowed) => {
     vi.stubGlobal('ref', ref)
+    vi.stubGlobal('computed', computed)
     vi.stubGlobal('onMounted', onMounted)
     vi.stubGlobal('useApi', () => api)
     vi.stubGlobal('useAuth', () => ({ signOut: vi.fn() }))
@@ -79,7 +80,7 @@ describe('user panel', () => {
     const wrapper = mount(Panel, {
       global: {
         components: { ...components, WishlistPanelControls: controlsStub },
-        stubs: { UInput: true, UFormGroup: true, UForm: true }
+        stubs: { UInput: true, UFormGroup: true, UForm: true, URadioGroup: true }
       }
     })
     await flushPromises()
